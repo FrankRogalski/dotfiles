@@ -93,7 +93,20 @@ layout {
                 pane {
                     name "claude"
                     command "zsh"
-                    args "updater.sh" "claude" "claude update"
+                    args "updater.sh" "claude" r#"
+                        set -e
+                        # `claude update` replaces the binary, which wipes the
+                        # patch-cc patches. Re-apply the saved selection, but only
+                        # when the version actually changed.
+                        before=$(claude --version)
+                        claude update
+                        after=$(claude --version)
+                        if [[ "$after" != "$before" ]]; then
+                            echo 're-applying patch-cc patches'
+                            patch-cc apply --from-cache
+                        else
+                            echo 'no update, patches untouched'
+                        fi"#
                     close_on_exit true
                 }
             }
