@@ -124,48 +124,24 @@ source $ZSH/oh-my-zsh.sh
 source ~/.zsh-defer/zsh-defer.plugin.zsh
 
 source ~/dotfiles/session.sh
-zmodload zsh/system
 if [[ -o interactive ]]; then
-  # Async without zle callbacks: poll non-blocking around prompts/commands.
-  exec {_adt_pw_fd}< <(bw get password 'h4e 10er' </dev/null 2>/dev/null)
-
-  _adt_pw_cleanup() {
-    [[ -n "${_adt_pw_fd:-}" ]] && exec {_adt_pw_fd}<&-
-    unset _adt_pw_fd
-    add-zsh-hook -d precmd _adt_pw_poll
-    add-zsh-hook -d preexec _adt_pw_preexec
-    unfunction _adt_pw_cleanup _adt_pw_poll _adt_pw_preexec _adt_pw_try_read 2>/dev/null
-  }
-
-  _adt_pw_try_read() {
-    local pw
-    [[ -n "${_adt_pw_fd:-}" ]] || return 1
-    # non-blocking read; returns immediately if not ready
-    if sysread -i "$_adt_pw_fd" -t 0 pw 2>/dev/null && [[ -n "$pw" ]]; then
-      export ADT_PASSWORD="${pw%$'\n'}"
-      _adt_pw_cleanup
-      return 0
-    fi
-    return 1
-  }
-
-  _adt_pw_poll() {
-    _adt_pw_try_read || true
-  }
-
-  _adt_pw_preexec() {
+  # ADT_PASSWORD comes from the local `bw serve` agent (LaunchAgent com.frankrogalski.bw-serve).
+  # One localhost request; fails fast if the agent is down or the vault is locked.
+  _adt_pw_load() {
     [[ -n "${ADT_PASSWORD:-}" ]] && return
-    _adt_pw_try_read && return
-    if [[ "$1" == adtfs* ]]; then
-      local pw
-      pw="$(bw get password 'h4e 10er' </dev/null 2>/dev/null)" || return
-      [[ -n "$pw" ]] && export ADT_PASSWORD="${pw%$'\n'}"
-      _adt_pw_cleanup
-    fi
+    local pw
+    pw="$(curl -sf --max-time 2 'http://127.0.0.1:8087/object/password/h4e%2010er' | jq -er '.data.data')" || return
+    export ADT_PASSWORD="$pw"
+    add-zsh-hook -d preexec _adt_pw_preexec
   }
 
-  add-zsh-hook precmd _adt_pw_poll
+  # Retry right before adtfs, in case the vault was unlocked after this shell started.
+  _adt_pw_preexec() {
+    [[ "$1" == adtfs* ]] && _adt_pw_load
+  }
+
   add-zsh-hook preexec _adt_pw_preexec
+  zsh-defer _adt_pw_load
 fi
 
 export PATH="$HOME/.jenv/bin:$PATH"
