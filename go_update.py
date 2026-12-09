@@ -34,6 +34,10 @@ def update(binary: str) -> str:
     return f"{binary}: no module path found"
 
 
+if not os.path.isdir(bindir):
+    print(f"No go bin directory at {bindir}, nothing to update")
+    raise SystemExit(0)
+
 bins: list[str] = os.listdir(bindir)
 print(f"Updating {len(bins)} go binaries in parallel...")
 with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:

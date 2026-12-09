@@ -58,8 +58,8 @@ layout {
                         until grep -q 'update finished\|FAILED' "$HOME/dotfiles/logs/brew-updater.log" 2>/dev/null; do sleep 2; done
                         echo 'brew done'
                     fi
-                    echo "cleaning cache"
-                    npm cache clean --force
+                    echo "verifying cache"
+                    npm cache verify
                     echo "updating node"
                     BEFORE=$(npm ls -g --depth=0 --json 2>/dev/null)
                     npm update -g
@@ -93,20 +93,7 @@ layout {
                 pane {
                     name "claude"
                     command "zsh"
-                    args "updater.sh" "claude" r#"
-                        set -e
-                        # `claude update` replaces the binary, which wipes the
-                        # patch-cc patches. Re-apply the saved selection, but only
-                        # when the version actually changed.
-                        before=$(claude --version)
-                        claude update
-                        after=$(claude --version)
-                        if [[ "$after" != "$before" ]]; then
-                            echo 're-applying patch-cc patches'
-                            patch-cc apply --from-cache
-                        else
-                            echo 'no update, patches untouched'
-                        fi"#
+                    args "updater.sh" "claude" "claude update"
                     close_on_exit true
                 }
             }
@@ -114,7 +101,17 @@ layout {
                 pane {
                     name "ruby"
                     command "zsh"
-                    args "updater.sh" "ruby" "gem update"
+                    args "updater.sh" "ruby" r#"
+                        set -e
+                        gem update
+                        # rdoc's RubyGems plugin stub loads the newest rdoc on top of the
+                        # rdoc that ships inside Homebrew's ruby, and every gem command then
+                        # prints a wall of "already initialized constant RDoc::" warnings.
+                        # Docs are off (.gemrc --no-document), so the plugin has no job.
+                        rm -f ~/.gem/plugins/rdoc_plugin.rb
+                        # io-wait >= 1.0 is an empty stub that only prints a deprecation
+                        # notice; Ruby ships the real thing. `gem update` keeps pulling it in.
+                        gem uninstall -x io-wait -v '>= 1.0' >/dev/null 2>&1 || true"#
                     close_on_exit true
                 }
                 pane {
@@ -140,8 +137,6 @@ layout {
                         set -e
                         echo 'Updating zsh-defer'
                         git -C ~/.zsh-defer pull --ff-only
-                        echo 'Copying bookmarks'
-                        uv run copy_bookmarks.py
                         echo 'Cleaning mailhog log'
                         uv run clean-hog.py
                         # WhatsApp never garbage-collects downloaded status media, and a single
